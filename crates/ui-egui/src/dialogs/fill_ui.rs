@@ -178,6 +178,8 @@ mod content_aware_greyed_tests;
 #[cfg(test)]
 mod opacity_alert_tests;
 #[cfg(test)]
+mod opacity_fraction_tests;
+#[cfg(test)]
 mod preserve_transparency_state_tests;
 #[cfg(test)]
 mod tests;
