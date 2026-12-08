@@ -65,3 +65,5 @@ mod gpu_tests {
     mod pattern_preview_canvas;
     mod ui_scale_canvas;
 }
+
+// C3 trial warm run touch 1796745427
