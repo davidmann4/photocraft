@@ -1,0 +1,66 @@
+# Trial for storytold/craft-common-actions#505 (not for merge): gate-setup's sccache v0.18.0
+# (craft-common-actions main) against v0.21.0 (the PR head) on a hosted Linux runner with the
+# GitHub Actions cache backend. The first run fills each cache, re-runs read and write it.
+name: sccache trial
+on:
+  push:
+    branches: [c7-sccache-trial]
+permissions:
+  contents: read
+jobs:
+  v018:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: storytold/craft-common-actions/actions/gate-setup@20948c2bddef64b40c6cd96265159f1c48413f48
+        with:
+          packages: >-
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+            libgtk-3-dev mesa-vulkan-drivers libvulkan1
+          dev-debug: "0"
+          rust-cache: "false"
+          cache-version: c7-v018
+          sccache: "true"
+          writes: "true"
+          caller-setup: "false"
+      - name: Build
+        shell: bash
+        run: |
+          sccache --version
+          start=$(date +%s)
+          cargo build --locked -p photocraft-cli
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))"
+          sccache --show-stats
+  v021:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: davidmann4/craft-common-actions/actions/gate-setup@c58d34fec3d94ddac2f4418ddaec4b5a217700c1
+        with:
+          packages: >-
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+            libgtk-3-dev mesa-vulkan-drivers libvulkan1
+          dev-debug: "0"
+          rust-cache: "false"
+          cache-version: c7-v021
+          sccache: "true"
+          writes: "true"
+          caller-setup: "false"
+      - name: Build
+        shell: bash
+        run: |
+          sccache --version
+          start=$(date +%s)
+          cargo build --locked -p photocraft-cli
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))"
+          sccache --show-stats
