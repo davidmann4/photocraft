@@ -6986,6 +6986,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "sysinfo",
+ "winapi",
  "winsafe",
 ]
 
