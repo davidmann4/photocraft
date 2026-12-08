@@ -1,0 +1,46 @@
+name: sccache os error 206 test (scratch, not for merge)
+
+on:
+  push:
+    branches: [test/sccache-206-windows]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        sccache: [v0.18.0, v0.21.0]
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      RUSTC_WRAPPER: sccache
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: ${{ matrix.sccache }}
+      - name: Toolchain
+        shell: bash
+        run: rustup show active-toolchain && sccache --version
+      - name: Cold build (empty cache), the crate that failed in #13543 and the app
+        id: cold
+        shell: bash
+        run: |
+          s=$(date +%s)
+          cargo build -p photocraft-automation -p photocraft
+          echo "cold build: $(( $(date +%s) - s )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rebuild from the sccache cache after cargo clean
+        shell: bash
+        run: |
+          cargo clean
+          sccache --zero-stats
+          s=$(date +%s)
+          cargo build -p photocraft-automation -p photocraft
+          echo "rebuild from cache: $(( $(date +%s) - s )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
