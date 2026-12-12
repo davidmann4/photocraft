@@ -90,7 +90,8 @@ fn native_windows() -> (Levels, Hidden) {
 
 /// The app with one document floated in its own window and a second view of it from New Window for Document, both
 /// OS windows of their own as on the desktop; `dialog` opens a dialog in the main window first. Returns the level
-/// each document window last stood at, and the OS windows the app hid.
+/// each document window last stood at (under the dialog, when one opened), and the OS windows the app hid, also
+/// while the dialog closed.
 fn document_window_levels(dialog: bool) -> (Vec<(String, Option<WindowLevel>)>, Vec<ViewportId>) {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
     app.background_jobs = false;
@@ -113,10 +114,19 @@ fn document_window_levels(dialog: bool) -> (Vec<(String, Option<WindowLevel>)>, 
         pass(&mut app, &ctx, &hidden);
     }
     assert_eq!(app.ui.document_windows.floating.len(), 2, "two floating document windows");
-    let levels = levels.borrow().clone();
-    assert_eq!(levels.len(), 2, "both are OS windows of their own: {levels:?}");
+    let levels_then = levels.borrow().clone();
+    assert_eq!(levels_then.len(), 2, "both are OS windows of their own: {levels_then:?}");
+    if dialog {
+        let ids: Vec<_> = app.framework.dialogs.stack().ids().collect();
+        for id in ids {
+            app.framework.dialogs.cancel_by_id(&ctx, id);
+        }
+        for _ in 0..4 {
+            pass(&mut app, &ctx, &hidden);
+        }
+    }
     let hidden = hidden.borrow().clone();
-    (levels, hidden)
+    (levels_then, hidden)
 }
 
 #[test]
@@ -132,7 +142,7 @@ fn floating_document_windows_give_way_to_a_dialog_in_the_main_window() {
     for (title, level) in levels {
         assert_ne!(level, Some(WindowLevel::AlwaysOnTop), "{title} must not cover the main window's dialog");
     }
-    assert!(hidden.is_empty(), "a filter dialog previews on the document, so its window stays shown: {hidden:?}");
+    assert!(hidden.is_empty(), "a filter dialog previews on the document, so its window stays shown, also as it closes: {hidden:?}");
 }
 
 /// The options bar's workspace switcher, a button that opens a menu in the main window.
@@ -166,6 +176,6 @@ fn floating_document_windows_stay_shown_under_a_menu_of_the_main_window() {
     let hidden = hidden.borrow().clone();
     assert!(hidden.is_empty(), "a menu of the main window does not hide the document window: {hidden:?}");
     for (title, level) in levels.borrow().iter() {
-        assert_eq!(*level, Some(WindowLevel::Normal), "{title} is an ordinary window, raised, while the menu is open");
+        assert_eq!(*level, Some(WindowLevel::AlwaysOnTop), "{title} stays in front of the main window while the menu is open");
     }
 }
