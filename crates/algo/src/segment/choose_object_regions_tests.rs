@@ -163,6 +163,18 @@ fn smooth_backdrop_and_points_off_the_canvas_find_nothing() {
 }
 
 #[test]
+fn plain_backdrop_near_the_noise_strip_finds_nothing() {
+    // A fine window that reaches the strip must not return the backdrop cut off at its edges.
+    for img in [scene(), grey_scene()] {
+        for (x, y) in [(362.5, 362.5), (112.5, 362.5), (450.5, 380.5), (50.5, 440.5), (600.5, 460.5), (450.5, 150.5)] {
+            assert!(plain(&img, x, y).is_none(), "the plain finder finds nothing at ({x}, {y})");
+            let got = choose(&img, x, y);
+            assert!(got.is_none(), "({x}, {y}) is plain backdrop, got a box {:?}", got.map(|r| r.bbox));
+        }
+    }
+}
+
+#[test]
 fn a_grey_scene_gives_the_same_objects() {
     let img = grey_scene();
     let disc = choose(&img, 260.5, 300.5).expect("the disc");

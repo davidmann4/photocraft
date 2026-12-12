@@ -189,7 +189,7 @@ fn object_at_tuned(sampler: &dyn Sampler, canvas: Rect, x: f32, y: f32, work_px:
     }
     let work_px = work_px.max(1024);
     let mut step = super::scale_for(canvas, work_px);
-    if let Some(r) = object_in(sampler, canvas, px, py, step, fine) {
+    if let Some(r) = object_in(sampler, canvas, canvas, px, py, step, fine) {
         return Some(r);
     }
     // Side (working pixels) of the square windows of the finer passes.
@@ -201,7 +201,7 @@ fn object_at_tuned(sampler: &dyn Sampler, canvas: Rect, x: f32, y: f32, work_px:
         if window.width() < 4 || window.height() < 4 {
             continue;
         }
-        if let Some(r) = object_in(sampler, window, px, py, step, fine) {
+        if let Some(r) = object_in(sampler, canvas, window, px, py, step, fine) {
             return Some(r);
         }
     }
@@ -209,8 +209,9 @@ fn object_at_tuned(sampler: &dyn Sampler, canvas: Rect, x: f32, y: f32, work_px:
 }
 
 /// One [`object_at`] pass over `canvas` (the document or a window of it) at working step `step`;
-/// `(px, py)` lies inside `canvas`; `fine` as in [`object_at_tuned`].
-fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize, fine: bool) -> Option<Region> {
+/// `(px, py)` lies inside `canvas`; `fine` as in [`object_at_tuned`]. `document` is the whole
+/// canvas `canvas` is a window of.
+fn object_in(sampler: &dyn Sampler, document: Rect, canvas: Rect, px: i32, py: i32, step: usize, fine: bool) -> Option<Region> {
     // Alpha is kept, so a transparent pixel is a boundary rather than the mid grey `from_rgba`
     // would composite it to: a mid-grey object on a transparent layer stays an object (#12852).
     let rgba = sampler.rgba_scaled(canvas, step);
@@ -238,6 +239,18 @@ fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize,
     // The fine pass is for flat-coloured areas: a gradient it crept along keeps today's nothing.
     if fine && !mostly_one_colour(&lab, &grown, lab[sy * w + sx]) {
         return None;
+    }
+    // Nor an area cut off by the edge of a window that is not an edge of the document: the fine
+    // growth stopped there at noise or at the window, not at the object's outline.
+    if fine {
+        let on_edge = |f: &dyn Fn(usize) -> bool| grown.iter().enumerate().any(|(i, on)| *on && f(i));
+        if (canvas.x0 > document.x0 && on_edge(&|i| i % w == 0))
+            || (canvas.x1 < document.x1 && on_edge(&|i| i % w + 1 == w))
+            || (canvas.y0 > document.y0 && on_edge(&|i| i / w == 0))
+            || (canvas.y1 < document.y1 && on_edge(&|i| i / w + 1 == h))
+        {
+            return None;
+        }
     }
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
     for (i, g) in grown.iter().enumerate() {
