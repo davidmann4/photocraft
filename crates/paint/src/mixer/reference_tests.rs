@@ -24,6 +24,12 @@ fn reference(
     let mut amount = if res.is_some() { state.amount.clamp(0.0, 1.0) } else { 0.0 };
     let mut pickup: Option<Vec<f32>> = state.pickup.map(native);
     let (wet, mix, flow, load) = (m.wet.clamp(0.0, 1.0), m.mix.clamp(0.0, 1.0), m.flow.clamp(0.0, 1.0), m.load.clamp(0.0, 1.0));
+    // The supply drain (#11943): the dab deposits what is left at its own path length (#13158).
+    let fresh = state.last_dab.is_none_or(|index| fp.index > index);
+    let before = if fresh && state.last_dab.is_some() { state.travelled } else { 0.0 };
+    let after = if fresh && fp.dab.path.is_finite() { fp.dab.path.max(before) } else { before };
+    let left = supply_left(load, before);
+    amount = if left > 0.0 { amount * supply_left(load, after) / left } else { 0.0 };
     let mut acc = vec![0.0f32; n];
     let mut paint = vec![0.0f32; n];
     // Transfer › Wetness / Mix Jitter scale the settings per dab.
@@ -109,11 +115,6 @@ fn reference(
             }
         }
     }
-    // The supply drain (#11943) is shared with the optimized kernel; it is not pickup or blending.
-    let fresh = state.last_dab.is_none_or(|index| fp.index > index);
-    let before = if fresh && state.last_dab.is_some() { state.travelled } else { 0.0 };
-    let after = if fresh && fp.dab.path.is_finite() { fp.dab.path.max(before) } else { before };
-    amount *= supply_left(load, after) / supply_left(load, before);
     state.travelled = after;
     state.last_dab = Some(fp.index);
     state.amount = amount;
@@ -216,6 +217,39 @@ fn dry_and_wet_transitions_match_frozen_kernel() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Dabs along a path that runs past a low load's supply deposit the same fading paint in both kernels.
+#[test]
+fn dabs_past_the_supply_match_frozen_kernel() {
+    use crate::retouch::Region;
+    use crate::{BrushContext, BrushSettings, Dab};
+    use photocraft_color::PixelFormat;
+    use photocraft_geom::Point;
+
+    let rect = Rect::new(0, 0, 48, 48);
+    let fmt = PixelFormat::RGBA32F;
+    let mut surface = Surface::new(fmt);
+    surface.fill_rect(rect, &[0.25, 0.5, 0.75, 0.6]);
+    let ctx = BrushContext::new(&BrushSettings { size: 16.0, ..Default::default() });
+    for wet in [0.0, 0.7] {
+        let settings = MixerSettings { wet, load: 0.01, mix: 0.5, ..Default::default() };
+        let mut actual = Region::read(&surface, rect);
+        let mut expected = actual.clone();
+        let mut state = MixerState::default();
+        state.load([0.8, 0.2, 0.1, 1.0]);
+        let mut expected_state = state.clone();
+        // The last two lie so far along that both supply shares underflow to zero.
+        for (i, path) in [600.0, 700.0, 1.0e6, 2.0e6].into_iter().enumerate() {
+            let mut dab = Dab::round(Point::new(16.0 + 4.0 * i as f64, 20.0), 8.0, 1.0);
+            dab.path = path;
+            let fp = ctx.footprint(&dab, i);
+            reference(&mut expected, &fp, fmt, None, &settings, &mut expected_state, false);
+            apply_mixer_dab(&mut actual, &fp, fmt, None, &settings, &mut state, false);
+            assert_eq!(actual, expected, "wet {wet}, dab {i}");
+            assert_eq!(state, expected_state, "wet {wet}, state after dab {i}");
         }
     }
 }

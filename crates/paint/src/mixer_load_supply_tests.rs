@@ -129,17 +129,22 @@ fn the_supply_counts_the_walked_path_when_the_pointer_doubles_back() {
     assert!((doubled_back - straight).abs() < 0.05, "the same path length drains the same: {doubled_back} against {straight}");
 }
 
-/// The path length of the last pixel-grid step of a stroke through `points`.
-fn last_step_path(points: &[(f64, f64)]) -> f64 {
+/// The pixel-grid steps of a stroke through `points`: each one's centre and path length.
+fn grid_step_paths(points: &[(f64, f64)]) -> Vec<((f64, f64), f64)> {
     use crate::dynamics::{PathWalker, StepInput};
     let mut walker = PathWalker::new(None).pixel_grid(0.5);
-    let mut last = 0.0;
-    let mut out = |s: StepInput| last = s.path;
+    let mut steps = Vec::new();
+    let mut out = |s: StepInput| steps.push(((s.point.x, s.point.y), s.path));
     for &(x, y) in points {
         walker.push(StrokePoint::new(x, y, 1.0), &|_| 1.0, &mut out);
     }
     walker.finish(&mut out);
-    last
+    steps
+}
+
+/// The path length of the last pixel-grid step of a stroke through `points`.
+fn last_step_path(points: &[(f64, f64)]) -> f64 {
+    grid_step_paths(points).last().unwrap().1
 }
 
 #[test]
@@ -209,4 +214,21 @@ fn a_later_strokes_first_dab_is_charged_for_its_path_like_a_first_ones() {
     let after_first = amount_after_first_dab(600.0);
     assert!(after_first < 1.0);
     assert_eq!(amount_after_first_dab_in(st, 600.0), after_first, "a later stroke's first dab");
+}
+
+#[test]
+fn the_path_of_a_filled_in_pixel_does_not_depend_on_a_split_before_it() {
+    // A pointer shuffling inside one pixel, then a turn that leaves a gap: the pixel filled in at
+    // (1.5, 1.5) has the same path however the last line is cut up, and no step's path runs back.
+    let (a, b, c) = ((0.01, 0.99), (2.01, 2.97), (0.51, 1.485));
+    let mut points = vec![a];
+    points.extend((0..243).flat_map(|_| [(0.81, 0.99), a]));
+    let filled = |rest: &[(f64, f64)]| {
+        let steps = grid_step_paths(&[points.as_slice(), rest].concat());
+        assert!(steps.windows(2).all(|w| w[0].1 <= w[1].1), "{steps:?}");
+        steps.iter().find(|(at, _)| *at == (1.5, 1.5)).unwrap().1
+    };
+    let (whole, cut) = (filled(&[b]), filled(&[c, b]));
+    assert!(whole > 388.0, "the shuffle counts: {whole}");
+    assert!((whole - cut).abs() < 0.05, "{whole} against {cut}");
 }
