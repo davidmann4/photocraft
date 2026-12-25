@@ -87,7 +87,9 @@ pub fn parse_asset_name(name: &str, dpi: f64) -> Vec<AssetSpec> {
 /// [`parse_asset_name`] with the reason why in place of an asset whose quality or scale is impossible (#29962).
 fn parse_assets(name: &str, dpi: f64) -> Vec<std::result::Result<AssetSpec, String>> {
     let parse = |item: &str| {
-        let zero = item.split_whitespace().next().filter(|first| first.strip_suffix('%').is_some_and(|n| n.parse() == Ok(0.0)));
+        // Text with a minus sign is no scale (`-50% a.png` keeps it in the name), so `-0%` is none either.
+        let is_zero = |first: &&str| !first.starts_with('-') && first.strip_suffix('%').is_some_and(|n| n.parse() == Ok(0.0));
+        let zero = item.split_whitespace().next().filter(is_zero);
         match zero.and_then(|scale| Some((scale, item.trim_start().strip_prefix(scale)?))) {
             Some((scale, rest)) if !parse_items(rest, dpi).is_empty() => vec![Err(format!("invalid scale: {scale}"))],
             // Without an asset after it, the 0 % is part of a name like any other text.
@@ -280,7 +282,7 @@ pub fn generate_assets(doc: &Document, dir: &str) -> (Vec<String>, Vec<Value>) {
     let dpi = f64::from(doc.resolution_dpi.max(1.0));
     let mut defaults: Option<Vec<AssetDefault>> = None;
     let mut by_layer: Vec<Vec<(LayerId, AssetSpec)>> = Vec::new();
-    let mut errors = Vec::new();
+    let mut errors: Vec<Value> = Vec::new();
     for (_, _, l) in doc.walk() {
         if let Some(d) = parse_defaults(&l.name, dpi) {
             defaults = Some(d);
@@ -289,18 +291,21 @@ pub fn generate_assets(doc: &Document, dir: &str) -> (Vec<String>, Vec<Value>) {
         if matches!(l.content, LayerContent::Adjustment(_)) {
             continue;
         }
-        let (mut specs, mut invalid) = (Vec::new(), Vec::new());
+        let (mut specs, mut invalid) = (Vec::new(), std::collections::BTreeSet::new());
         for asset in parse_assets(&l.name, dpi) {
             match asset {
                 Ok(spec) => specs.push((l.id, spec)),
-                Err(why) => invalid.push(json!({"asset": l.name, "error": why})),
+                Err(why) => _ = invalid.insert(why),
             }
         }
         by_layer.push(specs);
-        errors.push(invalid);
+        // One entry per layer: each holds the whole name, and a name can list any number of bad files.
+        if !invalid.is_empty() {
+            errors.push(json!({"asset": l.name, "error": invalid.into_iter().collect::<Vec<_>>().join(", ")}));
+        }
     }
     // Reported once per layer, however many sets a `default` layer adds.
-    let mut errors: Vec<Value> = errors.into_iter().rev().flatten().collect();
+    errors.reverse();
     // Top layer first, as the Layers panel lists them (`walk` goes bottom to top).
     let jobs: Vec<(LayerId, AssetSpec)> = by_layer.into_iter().rev().flatten().collect();
     let variants: Vec<AssetDefault> = match defaults {
