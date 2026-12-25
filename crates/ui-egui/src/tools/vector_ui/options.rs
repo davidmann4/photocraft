@@ -66,6 +66,13 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         // PLAN: assumed the bar's popover flags live in the body's shown-memory slot (`BodyCx::memory.shown`); the contract lists no public accessor.
         let open = cx.memory.shown::<BarOpen>(cx.id);
         bar(app, ui, tool, open);
+        // Last on the bar, whatever is selected (#13214).
+        if tool == Tool::DirectSelection {
+            if selected_shape(&app.session).is_some() {
+                Divider::vertical().show(ui);
+            }
+            Checkbox::new(bind_tracked!(app.ui.tool_options => path_constrain_dragging)).label(label(tl!("Constrain Path Dragging"))).show(ui);
+        }
     });
     true
 }

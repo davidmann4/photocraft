@@ -736,6 +736,10 @@ pub struct ToolOptions {
     /// Path Selection's Select: All Layers (true, today's picking) or Active Layers (#13272). Reset Tool keeps it.
     #[serde(default = "yes")]
     pub path_select_all_layers: bool,
+    /// Direct Selection's Constrain Path Dragging, off by default: a dragged curved segment keeps its two
+    /// handles on their own lines (#13214). Reset Tool clears it.
+    #[serde(default)]
+    pub path_constrain_dragging: bool,
     /// Move tool options bar, gear menu (#11381), all on by default: outline the layer under the
     /// pointer, open the closed groups of a layer picked by a canvas click, and outline the layer
     /// whose Layers panel row is hovered. Preferences > Show Highlight on Rollover still gates
@@ -1261,6 +1265,7 @@ impl Default for ToolOptions {
             move_target: default_move_target(),
             move_show_transform: false,
             path_select_all_layers: true,
+            path_constrain_dragging: false,
             move_show_hover_bounds: true,
             move_expand_group_on_click: true,
             move_show_layers_hover_bounds: true,
