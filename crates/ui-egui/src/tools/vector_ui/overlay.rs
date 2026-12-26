@@ -93,8 +93,11 @@ fn shown_paths(app: &PhotocraftApp, doc: &Document, anchors: bool, lent: bool) -
             // Hide the stale shape path while its transform preview is active.
             let transforming_this_shape =
                 app.ui.transform.as_ref().is_some_and(|t| t.layer == l.id.0 && !t.selection && t.target.is_none() && t.path.is_none());
-            if !transforming_this_shape {
-                add(PathRef::Layer(l.id.0), moved(MovedPath::Shape(l.id.0)).unwrap_or(&sh.path));
+            // A click that deselected the path hides it; a drag from there still shows what it moves (#27735).
+            let moved = moved(MovedPath::Shape(l.id.0));
+            let unselected = active && moved.is_none() && crate::vector_ui::shape_path_unselected(app);
+            if !transforming_this_shape && !unselected {
+                add(PathRef::Layer(l.id.0), moved.unwrap_or(&sh.path));
             }
         }
         // An ⌥-drag of a shape that is not the active layer yet (Select: All Layers): its release selects it (#13280).

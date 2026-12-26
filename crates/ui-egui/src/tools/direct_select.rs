@@ -200,7 +200,7 @@ impl Owner {
         self.validation.borrow().computations
     }
 
-    fn same_target(&self, app: &PhotocraftApp) -> bool {
+    pub(crate) fn same_target(&self, app: &PhotocraftApp) -> bool {
         self.same_path_target(app) && app.ui.tool == self.tool
     }
 
@@ -305,6 +305,10 @@ pub(crate) fn clear_stale_escape(app: &mut PhotocraftApp) {
 /// Clear stale anchors and gestures. True when a gesture was running and is cancelled with them.
 pub(crate) fn cancel_stale(app: &mut PhotocraftApp) -> bool {
     clear_stale_escape(app);
+    // Another tool, layer, document or target path selects the shape layer's path again (#27735).
+    if app.ui.unselected_shape_path.as_ref().is_some_and(|owner| !owner.same_target(app)) {
+        app.ui.unselected_shape_path = None;
+    }
     let ds = &app.ui.direct_selection;
     // A running gesture is held to the owner it began on, a selection to its own: a marquee begun with nothing
     // selected has a gesture and no selection yet.
