@@ -2042,7 +2042,7 @@ fn paste_text_attributes(s: &mut Session, p: &Value) -> Result<Value> {
         let changes = one_layer
             && doc.layer(first).is_some_and(|l| {
                 let LayerContent::Text(t) = &l.content else { return false };
-                let mut after = (**t).clone();
+                let mut after = t.clone();
                 let (a, b) = range_param(&t.text, p);
                 paste_paragraph(&mut after, a, b);
                 after.paragraph_runs() != t.paragraph_runs()

@@ -15,7 +15,7 @@ fn create(s: &mut Session, text: &str) -> u64 {
 
 fn text(s: &Session, id: u64) -> TextLayer {
     match &s.active().unwrap().doc.layer(LayerId(id)).unwrap().content {
-        LayerContent::Text(t) => (**t).clone(),
+        LayerContent::Text(t) => t.clone(),
         other => panic!("expected a type layer, got {other:?}"),
     }
 }
