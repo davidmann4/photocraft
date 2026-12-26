@@ -61,6 +61,7 @@ fn update_caret_style(app: &mut PhotocraftApp, update: impl FnOnce(&mut TypeInse
     let (show_run_font, size_explicit, baseline_shift_explicit, toggles) = if let Some(p) = pending(app) {
         if p.show_run_font {
             keep_requested_font(&mut style, &p.style);
+            keep_pasted_parts(&mut style, p);
         }
         (p.show_run_font, p.size_explicit, p.baseline_shift_explicit, p.toggles.clone())
     } else {
@@ -139,14 +140,15 @@ pub(super) fn toggle(app: &mut PhotocraftApp, flipped: impl FnOnce(&photocraft_d
     }
 }
 
-/// The run key that carries what a pasted style replaces as a whole (features, axes, character style).
+/// The run key that carries what a pasted style replaces as a whole: the face, its axes, the features, the roman
+/// rotation and the character style.
 const PASTED_STYLE: &str = "pastedStyle";
 
 /// Paste Text Attributes at a caret (#28247): the characters typed next get the first style of the styled copy, no
-/// existing character changes. Without a copied style nothing happens.
-pub(crate) fn paste_attributes_at_caret(app: &mut PhotocraftApp) -> Result<(), String> {
-    let Some(clip) = app.ui.styled_text_clipboard.as_ref() else { return Ok(()) };
-    let Some((_, copied)) = clip.runs.first() else { return Ok(()) };
+/// existing character changes. Without a copied style nothing happens. Whether the document changed.
+pub(crate) fn paste_attributes_at_caret(app: &mut PhotocraftApp) -> Result<bool, String> {
+    let Some(clip) = app.ui.styled_text_clipboard.as_ref() else { return Ok(false) };
+    let Some((_, copied)) = clip.runs.first() else { return Ok(false) };
     let copied = copied.clone();
     let source_sheet = clip.character_styles.iter().find(|sheet| Some(sheet.id) == copied.style_sheet).cloned();
     // The copy may come from another document, where the same id names another character style.
@@ -177,12 +179,21 @@ pub(crate) fn paste_attributes_at_caret(app: &mut PhotocraftApp) -> Result<(), S
         }
     });
     if styled {
-        return Ok(());
+        return Ok(false);
     }
     // A layer without text has no characters to protect: its typing run takes the style, as a font chosen there does.
-    let Some(ed) = app.ui.text_edit.as_ref().filter(|ed| ed.caret == ed.anchor) else { return Ok(()) };
+    let Some(ed) = app.ui.text_edit.as_ref().filter(|ed| ed.caret == ed.anchor) else { return Ok(false) };
     let params = json!({"layer": ed.layer, "runs": [run_props(0, 0, &copied, source_sheet.as_ref())], "coalesce": ed.session});
-    app.run("type.edit", params).map(|_| ())
+    app.run("type.edit", params).map(|_| true)
+}
+
+/// Takes over the parts of a pasted style that no toggle holds.
+fn keep_pasted_parts(style: &mut photocraft_doc::text::CharStyle, from: &TypeInsertionStyle) {
+    if from.toggles.contains_key(PASTED_STYLE) {
+        style.features.clone_from(&from.style.features);
+        style.rotate_roman = from.style.rotate_roman;
+        style.style_sheet = from.style.style_sheet;
+    }
 }
 
 fn keep_requested_font(style: &mut photocraft_doc::text::CharStyle, chosen: &photocraft_doc::text::CharStyle) {
@@ -218,14 +229,13 @@ pub(super) fn rebase(app: &mut PhotocraftApp, mut kept: TypeInsertionStyle, prop
     }
     // So do the parts of a pasted style that no toggle holds, with what the change itself set on top.
     if kept.toggles.contains_key(PASTED_STYLE) {
-        style.features.clone_from(&chosen.features);
-        style.rotate_roman = chosen.rotate_roman;
-        style.style_sheet = chosen.style_sheet;
+        keep_pasted_parts(&mut style, &kept);
         let own = json!({"features": props.get("features"), "rotateRoman": props.get("rotateRoman")});
         photocraft_engine::type_cmds::apply_char_props(&mut style, &own);
     }
     // A toggle the change set itself is in the document now; the other pending ones stay.
-    kept.toggles.retain(|key, _| props.get(key).is_none());
+    // The engine ignores a vertical scale of 0 %, so that one replaces nothing.
+    kept.toggles.retain(|key, _| props.get(key).is_none_or(|value| key == "verticalScale" && value.as_f64() == Some(0.0)));
     apply_toggles(&mut style, &kept.toggles);
     // An axis the change set itself wins over the chosen font's saved value; the others stay as chosen.
     if let Some(axes) = props.get("variations").and_then(serde_json::Value::as_object) {
@@ -443,7 +453,7 @@ fn pending_run(p: &TypeInsertionStyle, start: usize, end: usize) -> serde_json::
         pasted["variations"] = json!(p.style.variations);
         pasted["features"] = json!(p.style.features);
         pasted["rotateRoman"] = json!(p.style.rotate_roman);
-        // For the commands and fallback runs that take single keys only.
+        // For Paste without Formatting, whose runs take single keys only.
         run["features"] = p.style.features.iter().map(|f| (f.tag.clone(), json!(f.value))).collect::<serde_json::Map<_, _>>().into();
         run["rotateRoman"] = json!(p.style.rotate_roman);
     }
@@ -483,7 +493,6 @@ fn typed_runs(
         byte = next;
         at = end;
     }
-    drop(engine);
     if !has_fallback {
         return None;
     }
@@ -498,8 +507,17 @@ fn typed_runs(
             if let Some(object) = run.as_object_mut() {
                 object.remove("postscriptName");
                 object.remove("variations");
-                // It names the requested face, not the fallback's.
-                object.remove(PASTED_STYLE);
+            }
+            if let Some(pasted) = run.get_mut(PASTED_STYLE) {
+                // The rest of the pasted style stays; the face is the fallback's, named as the engine names one.
+                let face = engine.fonts.face_at_weight(&family, style.weight, style.italic, None);
+                let (label, postscript) = face.map_or((String::new(), None), |face| match face.postscript_name {
+                    None => (face.style, None),
+                    name => (String::new(), name),
+                });
+                pasted["fontStyle"] = json!(label);
+                pasted["postscriptName"] = json!(postscript);
+                pasted["variations"] = json!([]);
             }
             runs.push(run);
         } else if let Some(p) = pending {

@@ -56,7 +56,7 @@ fn pasted_attributes_at_a_caret_style_only_what_is_typed_next() {
     assert_eq!(super::styles_at(&app).unwrap().0, copied, "the options bar's style");
     assert_eq!(runs(&app, id), before, "no character changed");
 
-    // Moving the caret drops it, as it drops a font chosen there.
+    // It is for that caret only, as a font chosen there is.
     caret(&mut app, 7);
     assert_eq!(super::styles_at(&app).unwrap().0, before[1].1);
 

@@ -332,7 +332,7 @@ pub const EDIT_CLEAR: &str = "edit.clear";
 pub const SHOW_ALTERNATES: &str = "type.showAlternatesForSelection";
 
 /// The type edit menu's Paste Text Attributes row: applies copied character attributes to the
-/// selected characters without changing the text (#19578).
+/// selected characters without changing the text (#19578), at a caret to the characters typed next (#28247).
 pub const PASTE_TEXT_ATTRIBUTES: &str = "type.pasteTextAttributes";
 
 /// The right-click menu while a Type Mask tool edits its mask text (#12084): the type edit rows
@@ -2955,9 +2955,9 @@ fn choose_type(app: &mut PhotocraftApp, ctx: &Context, command: &str, editing: b
                     p["style"] = pasted_char_style_json(style);
                 }
                 app.run(PASTE_TEXT_ATTRIBUTES, p)?;
-            } else {
-                // #28247: at a caret the copied style waits for the characters typed next.
-                crate::type_tool::insertion_style::paste_attributes_at_caret(app)?;
+            } else if !crate::type_tool::insertion_style::paste_attributes_at_caret(app)? {
+                // #28247: at a caret the copied style waits for the characters typed next; no history step to name.
+                return Ok(());
             }
         }
         // #19575: Clear deletes the selected characters as the Delete key does; the edit stays live.
