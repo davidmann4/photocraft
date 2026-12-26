@@ -394,10 +394,23 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 /// (#31966). Guides and Pattern Preview Tile Bounds, which Show Extras Options does not list, keep
 /// their check: the reference keeps Tile Bounds' check with Extras off, and Guides is not measured.
 pub fn show_dashed(app: &PhotocraftApp, id: &str) -> bool {
-    let Some(key) = id.strip_prefix("view.show.") else { return false };
+    id.starts_with("view.show.")
+        && !matches!(id, "view.show.guides" | TILE_BOUNDS)
+        && !left_out_of_extras(app, id)
+        && !app.ui.view.extras
+        && checked(app, id) == Some(true)
+}
+
+/// Whether the View › Show item `id` stands in angle brackets: it is left out in Show Extras Options (#31971). The
+/// reference was measured with Selection Edges only, so the other items keep their plain label.
+pub fn show_bracketed(app: &PhotocraftApp, id: &str) -> bool {
+    id == "view.show.selectionEdges" && left_out_of_extras(app, id)
+}
+
+/// Whether `id` is a View › Show item left out in Show Extras Options: View › Extras doesn't hide it (#31966).
+fn left_out_of_extras(app: &PhotocraftApp, id: &str) -> bool {
     let mut in_extras = app.ui.view.in_extras;
-    let left_out = show_slot(&mut in_extras, key).is_some_and(|included| !*included);
-    !matches!(id, "view.show.guides" | TILE_BOUNDS) && !left_out && !app.ui.view.extras && checked(app, id) == Some(true)
+    id.strip_prefix("view.show.").and_then(|key| show_slot(&mut in_extras, key)).is_some_and(|included| !*included)
 }
 
 /// Checkmarks of the Type menu's anti-aliasing, orientation and OpenType items, for the layer the
