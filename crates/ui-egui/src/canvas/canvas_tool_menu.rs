@@ -2954,11 +2954,11 @@ fn choose_type(app: &mut PhotocraftApp, ctx: &Context, command: &str, editing: b
                 if let Some((_, style)) = app.ui.styled_text_clipboard.as_ref().and_then(|c| c.runs.first()) {
                     p["style"] = pasted_char_style_json(style);
                 }
+                app.run(PASTE_TEXT_ATTRIBUTES, p)?;
             } else {
-                let caret = app.ui.text_edit.as_ref().map_or(0, |e| e.caret);
-                p["range"] = json!([caret, caret]);
+                // #28247: at a caret the copied style waits for the characters typed next.
+                crate::type_tool::insertion_style::paste_attributes_at_caret(app)?;
             }
-            app.run(PASTE_TEXT_ATTRIBUTES, p)?;
         }
         // #19575: Clear deletes the selected characters as the Delete key does; the edit stays live.
         EDIT_CLEAR if app.ui.text_edit.is_some() => clear_selected_text(app)?,

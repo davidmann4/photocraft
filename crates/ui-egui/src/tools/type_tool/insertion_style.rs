@@ -139,6 +139,52 @@ pub(super) fn toggle(app: &mut PhotocraftApp, flipped: impl FnOnce(&photocraft_d
     }
 }
 
+/// The run key that carries what a pasted style replaces as a whole (features, axes, character style).
+const PASTED_STYLE: &str = "pastedStyle";
+
+/// Paste Text Attributes at a caret (#28247): the characters typed next get the first style of the styled copy, no
+/// existing character changes. Without a copied style nothing happens.
+pub(crate) fn paste_attributes_at_caret(app: &mut PhotocraftApp) -> Result<(), String> {
+    let Some(clip) = app.ui.styled_text_clipboard.as_ref() else { return Ok(()) };
+    let Some((_, copied)) = clip.runs.first() else { return Ok(()) };
+    let copied = copied.clone();
+    let source_sheet = clip.character_styles.iter().find(|sheet| Some(sheet.id) == copied.style_sheet).cloned();
+    // The copy may come from another document, where the same id names another character style.
+    let sheet = source_sheet.as_ref().and_then(|source| {
+        let styles = &app.session.active()?.doc.text_styles.character;
+        styles.iter().find(|sheet| sheet.name == source.name && sheet.attrs == source.attrs).map(|sheet| sheet.id)
+    });
+    let mut props = run_props(0, 0, &copied, source_sheet.as_ref());
+    if let Some(props) = props.as_object_mut() {
+        // The range is known only once something is typed.
+        props.remove("start");
+        props.remove("end");
+    }
+    let styled = update_caret_style(app, |next, _| {
+        photocraft_engine::type_cmds::apply_char_props(&mut next.style, &props);
+        keep_requested_font(&mut next.style, &copied);
+        next.style.variations.retain(|axis| axis.value.is_finite());
+        next.style.features.clone_from(&copied.features);
+        next.style.rotate_roman = copied.rotate_roman;
+        next.style.style_sheet = sheet;
+        next.show_run_font = false;
+        next.size_explicit = props.get("size").is_some();
+        next.baseline_shift_explicit = props.get("baselineShift").is_some();
+        next.toggles = props.as_object().cloned().unwrap_or_default();
+        // The font, size and baseline shift are kept in `style`, where a later choice at this caret changes them.
+        for key in ["font", "weight", "italic", "size", "baselineShift"] {
+            next.toggles.remove(key);
+        }
+    });
+    if styled {
+        return Ok(());
+    }
+    // A layer without text has no characters to protect: its typing run takes the style, as a font chosen there does.
+    let Some(ed) = app.ui.text_edit.as_ref().filter(|ed| ed.caret == ed.anchor) else { return Ok(()) };
+    let params = json!({"layer": ed.layer, "runs": [run_props(0, 0, &copied, source_sheet.as_ref())], "coalesce": ed.session});
+    app.run("type.edit", params).map(|_| ())
+}
+
 fn keep_requested_font(style: &mut photocraft_doc::text::CharStyle, chosen: &photocraft_doc::text::CharStyle) {
     style.font_family.clone_from(&chosen.font_family);
     style.font_style.clone_from(&chosen.font_style);
@@ -169,6 +215,14 @@ pub(super) fn rebase(app: &mut PhotocraftApp, mut kept: TypeInsertionStyle, prop
         kept.baseline_shift_explicit = false;
     } else if kept.baseline_shift_explicit {
         style.baseline_shift_pt = chosen.baseline_shift_pt;
+    }
+    // So do the parts of a pasted style that no toggle holds, with what the change itself set on top.
+    if kept.toggles.contains_key(PASTED_STYLE) {
+        style.features.clone_from(&chosen.features);
+        style.rotate_roman = chosen.rotate_roman;
+        style.style_sheet = chosen.style_sheet;
+        let own = json!({"features": props.get("features"), "rotateRoman": props.get("rotateRoman")});
+        photocraft_engine::type_cmds::apply_char_props(&mut style, &own);
     }
     // A toggle the change set itself is in the document now; the other pending ones stay.
     kept.toggles.retain(|key, _| props.get(key).is_none());
@@ -382,6 +436,17 @@ fn pending_run(p: &TypeInsertionStyle, start: usize, end: usize) -> serde_json::
     if let Some(face) = &p.style.postscript_name {
         run["postscriptName"] = json!(face);
     }
+    // A pasted style replaces these as a whole; the font may have been chosen again since the paste.
+    if let Some(pasted) = run.get_mut(PASTED_STYLE) {
+        pasted["fontStyle"] = json!(p.style.font_style);
+        pasted["postscriptName"] = json!(p.style.postscript_name);
+        pasted["variations"] = json!(p.style.variations);
+        pasted["features"] = json!(p.style.features);
+        pasted["rotateRoman"] = json!(p.style.rotate_roman);
+        // For the commands and fallback runs that take single keys only.
+        run["features"] = p.style.features.iter().map(|f| (f.tag.clone(), json!(f.value))).collect::<serde_json::Map<_, _>>().into();
+        run["rotateRoman"] = json!(p.style.rotate_roman);
+    }
     run
 }
 
@@ -433,6 +498,8 @@ fn typed_runs(
             if let Some(object) = run.as_object_mut() {
                 object.remove("postscriptName");
                 object.remove("variations");
+                // It names the requested face, not the fallback's.
+                object.remove(PASTED_STYLE);
             }
             runs.push(run);
         } else if let Some(p) = pending {
@@ -649,6 +716,10 @@ mod styled_text_clipboard_tests;
 #[cfg(test)]
 #[path = "missing_glyph_runs_tests.rs"]
 mod missing_glyph_runs_tests;
+
+#[cfg(test)]
+#[path = "paste_attributes_caret_tests.rs"]
+mod paste_attributes_caret_tests;
 
 #[cfg(test)]
 #[path = "paste_undo_name_tests.rs"]
