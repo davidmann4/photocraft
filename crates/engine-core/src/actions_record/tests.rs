@@ -458,3 +458,20 @@ fn a_recorded_calculation_mask_follows_the_document_it_replays_on() {
         assert!(plane[4] > plane[24], "nested {nested}: the mask is the replay document's own");
     }
 }
+
+/// #31666: the Bitmap dialog runs with the seed its preview showed, but the step it records or re-records draws
+/// new grain on every playback.
+#[test]
+fn a_recorded_bitmap_step_does_not_keep_the_dialogs_grain_seed() {
+    let mut s = session();
+    s.execute("image.mode.grayscale", json!({})).unwrap();
+    s.execute("actions.record", json!({"name": "Dither"})).unwrap();
+    s.execute("image.mode.bitmap", json!({"method": "diffusion", "seed": 5})).unwrap();
+    s.execute("actions.stop", json!({})).unwrap();
+    let step = |s: &mut Session| s.execute("actions.get", json!({"action": "Dither"})).unwrap()["steps"][0][1].clone();
+    assert_eq!(step(&mut s), json!({"method": "diffusion"}));
+
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("actions.recordAgain", json!({"action": "Dither", "step": 0, "params": {"method": "diffusion", "resolution": 72, "seed": 6}})).unwrap();
+    assert_eq!(step(&mut s), json!({"method": "diffusion", "resolution": 72}));
+}

@@ -414,8 +414,21 @@ pub(crate) fn tool_stroke(id: &str) -> bool {
     )
 }
 
+/// The Bitmap dialog runs Diffusion Dither with the seed its preview showed. A recorded step leaves it out, as
+/// the reference application's does, so each playback draws new grain (#31666).
+pub(crate) fn forget_grain_seed(id: &str, p: &mut Value) {
+    if id == "image.mode.bitmap"
+        && let Some(object) = p.as_object_mut()
+    {
+        object.remove("seed");
+    }
+}
+
 /// Visibility gestures name a layer for replay, since document-local ids change on another image.
 pub(crate) fn recorded_params(s: &Session, id: &str, mut p: Value) -> Value {
+    if s.recording.target.is_some() {
+        forget_grain_seed(id, &mut p);
+    }
     if s.recording.target.is_none() || id != "layer.setProps" || p.get("visible").is_none() {
         return p;
     }
