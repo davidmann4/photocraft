@@ -5,9 +5,9 @@
 //! the placeholder text lands selected exactly as it does there; Cancel closes the dialog and
 //! creates nothing.
 //!
-//! Only what the ticket measured is here. No field rule was measured — no unit menu, no minimum,
-//! no maximum — so the number goes to `type.create` as typed and the engine refuses a box it
-//! cannot make. A drag upwards or to the left of its start keeps today's rule (the box is the
+//! The arrow keys step a field by 100 from the value as it is, by 1000 with Shift, and stop at the
+//! ends of 0 to 300000 px (#29457). There is no unit menu, and the engine still refuses a box it
+//! cannot make (a size of 0). A drag upwards or to the left of its start keeps today's rule (the box is the
 //! rectangle between the two points), and Cancel beyond closing the dialog is not specified.
 //!
 //! The Vertical Type Mask tool's rule (#12090) reuses this dialog: a drag with no selection is
@@ -41,12 +41,11 @@ pub fn owns(key: &str) -> bool {
 }
 
 /// The two rows, Width and Height in document pixels, opening at the size that was dragged. One
-/// decimal shows a dragged half pixel (99.5) as such; no range is measured, so the field keeps the
-/// number typed and `type.create` refuses a box it cannot make.
+/// decimal shows a dragged half pixel (99.5) as such.
 fn build(w: f64, h: f64) -> impl for<'b> Fn(&'b mut DialogFields) -> ParamDialog<'b> + Send + 'static {
     move |_fields: &mut DialogFields| {
-        let rows = vec![Param::number(WIDTH, tl!("Width"), w, 1.0, 1), Param::number(HEIGHT, tl!("Height"), h, 1.0, 1)];
-        ParamDialog::new(KEY, tl!("Paragraph Text Size"), rows)
+        let row = |key, label, px| Param::number(key, label, px, 100.0, 1).step_keeps_decimals().bounds(Some(0.0), Some(300_000.0));
+        ParamDialog::new(KEY, tl!("Paragraph Text Size"), vec![row(WIDTH, tl!("Width"), w), row(HEIGHT, tl!("Height"), h)])
     }
 }
 
@@ -126,3 +125,6 @@ pub fn run(app: &mut PhotocraftApp, ctx: &egui::Context, result: ParamResult) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod arrow_step_tests;
