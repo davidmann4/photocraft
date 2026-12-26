@@ -25,28 +25,35 @@ pub fn active_path_name(app: &PhotocraftApp) -> Option<String> {
 
 /// Is the active shape layer's own path not selected (#27735)? A Path Selection click on another layer's shape with
 /// Select: Active Layers leaves the layer active, hides its path and greys the menu's path rows. It ends with a press on
-/// the layer's own shape, a drag, or another tool, layer selection or target path.
+/// the layer's own shape, an edit of the document, or another mode, tool, layer selection or target path.
 pub(crate) fn shape_path_unselected(app: &PhotocraftApp) -> bool {
-    app.ui.unselected_shape_path.as_ref().is_some_and(|owner| owner.same_target(app)) && app.session.active().is_some_and(|st| st.selected_layers().len() == 1)
+    app.ui.unselected_shape_path.as_ref().is_some_and(|owner| owner.valid(app))
+        && !app.ui.tool_options.path_select_all_layers
+        // Anchors that Ctrl's Direct Selection picked select their path.
+        && app.ui.direct_selection.target.is_none()
+        && app.session.active().is_some_and(|st| st.selected_layers().len() == 1)
 }
 
-/// Path Selection's press at `at` selects or deselects the active shape layer's path ([`shape_path_unselected`]). Only
-/// the measured case deselects: Select: Active Layers, one selected layer, no other path targeted, no ⇧. A press off every
-/// shape changes nothing.
-pub(super) fn press_shape_path(app: &mut PhotocraftApp, at: [f64; 2], tol: f64, shift: bool) {
+/// Path Selection's press at `at`: one on the active layer's own shape selects its path again. Whether a click there
+/// deselects it ([`deselect_shape_path`]): on another layer's shape in the measured case only, with Select: Active
+/// Layers, one selected layer, no other path targeted and no ⇧.
+pub(super) fn press_shape_path(app: &mut PhotocraftApp, at: [f64; 2], tol: f64, shift: bool) -> bool {
     if crate::path_components::on_target(app, at, tol) || path_selection_pick(app, at, tol).is_some() {
         app.ui.unselected_shape_path = None;
-        return;
+        return false;
     }
-    let deselects = !shift
+    !shift
         && !app.ui.tool_options.path_select_all_layers
-        && app.ui.selected_path.is_none()
         && active_path_name(app).as_deref() == Some("layer")
+        && !active_path_is_saved(app)
         && active_shape_path(app).is_some()
-        && app.session.active().is_some_and(|st| st.selected_layers().len() == 1 && pick_shape_at(&st.doc, at, tol).is_some());
-    if deselects {
-        app.ui.unselected_shape_path = crate::direct_select::Owner::current(app);
-    }
+        && app.session.active().is_some_and(|st| st.selected_layers().len() == 1 && pick_shape_at(&st.doc, at, tol).is_some())
+}
+
+/// The click [`press_shape_path`] began deselects the active shape layer's path, and its row in the Paths panel.
+pub(super) fn deselect_shape_path(app: &mut PhotocraftApp) {
+    app.ui.selected_path = None;
+    app.ui.unselected_shape_path = crate::direct_select::Owner::current(app);
 }
 
 /// Is the active path a saved path called "layer", not the active layer's own path (#23869)? The selection is a
@@ -908,8 +915,8 @@ pub(crate) enum PathSelectionEvent {
     /// The release: the drag from `start` to `end`, pulled `snap` further by View › Snap To, with the
     /// press-time owner `drain` set (none when no owner was set).
     /// `shift` is Shift as held at the press: an empty click then keeps the selected layers.
-    /// `duplicate` for a press with ⌥ alone ([`duplicates`]).
-    Release { start: [f64; 2], end: [f64; 2], snap: [f64; 2], shift: bool, owner: Option<super::VectorOwner>, duplicate: bool },
+    /// `duplicate` for a press with ⌥ alone ([`duplicates`]). `deselects` as in [`PathSelectionDrag`].
+    Release { start: [f64; 2], end: [f64; 2], snap: [f64; 2], shift: bool, owner: Option<super::VectorOwner>, duplicate: bool, deselects: bool },
 }
 
 /// A Path Selection drag in progress.
@@ -927,6 +934,8 @@ pub(crate) struct PathSelectionDrag {
     pub shift: bool,
     /// Whether the press landed on a component selected before it; only that drag ⇧ constrains.
     pub on_selected: bool,
+    /// Whether the press, if it ends as a click, deselects the active shape's path (#27735).
+    pub deselects: bool,
     /// What the press targeted; a drag whose owner is no longer valid shows and commits nothing.
     pub owner: Option<super::VectorOwner>,
     /// How far View › Snap To pulls the path at `last`, added to the pointer's travel (#19817).
@@ -969,6 +978,13 @@ impl PathSelectionTool {
     pub(crate) fn pressed_on_selected(&mut self, yes: bool) {
         if let Some(d) = &mut self.drag {
             d.on_selected = yes;
+        }
+    }
+
+    /// Records that a click there deselects the active shape's path ([`press_shape_path`]), as [`Self::owned_by`] does.
+    pub(super) fn press_deselects(&mut self, yes: bool) {
+        if let Some(d) = &mut self.drag {
+            d.deselects = yes;
         }
     }
 
@@ -1066,6 +1082,7 @@ impl craft::ui::canvas::CanvasTool for PathSelectionPass<'_> {
             mods: pointer.mods,
             shift: pointer.mods.shift,
             on_selected: false,
+            deselects: false,
             owner: None,
             snap: [0.0; 2],
         });
@@ -1096,7 +1113,15 @@ impl craft::ui::canvas::CanvasTool for PathSelectionPass<'_> {
         d.shift = pointer.mods.shift;
         let end = path_selection_end(&d, doc_point(pointer, cx).unwrap_or(d.last));
         let snap = self.snap_at(&d, end, cx);
-        self.tool.events.push(PathSelectionEvent::Release { start: d.start, end, snap, shift: d.mods.shift, owner: d.owner, duplicate: duplicates(d.mods) });
+        self.tool.events.push(PathSelectionEvent::Release {
+            start: d.start,
+            end,
+            snap,
+            shift: d.mods.shift,
+            owner: d.owner,
+            duplicate: duplicates(d.mods),
+            deselects: d.deselects,
+        });
     }
 
     fn cancel(&mut self, _reason: craft::behavior::CancelReason, _cx: &mut craft::ui::canvas::ToolContext<'_>) {
@@ -1318,8 +1343,6 @@ pub(super) fn path_selection_finish_snapped(app: &mut PhotocraftApp, start: [f64
         }
         return;
     };
-    // The drag moves the active shape's path, which shows again (#27735).
-    app.ui.unselected_shape_path = None;
     if target_path(app).is_none()
         && let Some(id) = path_selection_pick(app, start, tol)
     {

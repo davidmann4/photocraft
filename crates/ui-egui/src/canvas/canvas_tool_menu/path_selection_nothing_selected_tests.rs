@@ -68,10 +68,18 @@ fn a_click_on_another_layers_shape_deselects_the_active_shapes_path() {
     assert!(outline_shown(&app, shape_2), "a click on its own shape selects the path again");
     assert_eq!(rows(&mut app), selected);
 
+    click(&mut app, SHAPE_1);
+    app.ui.tool = Tool::Move;
+    crate::direct_select::cancel_stale(&mut app);
+    app.ui.tool = Tool::PathSelection;
+    assert!(outline_shown(&app, shape_2), "another tool ends it for good");
+
     // Not measured, so as before: a drag from another shape moves the active one, whose outline shows.
+    click(&mut app, SHAPE_1);
     tool_event(&mut app, ToolEvent::Down { x: SHAPE_1[0], y: SHAPE_1[1], pressure: 1.0 }, Modifiers::NONE);
     tool_event(&mut app, ToolEvent::Move { x: 130.0, y: 100.0, pressure: 1.0 }, Modifiers::NONE);
     assert!(outline_shown(&app, shape_2), "the drag previews the path it moves");
     tool_event(&mut app, ToolEvent::Up { x: 130.0, y: 100.0 }, Modifiers::NONE);
     assert!(outline_shown(&app, shape_2), "and it stays shown");
+    assert_ne!(state(&app), before, "the drag moved the shape");
 }
