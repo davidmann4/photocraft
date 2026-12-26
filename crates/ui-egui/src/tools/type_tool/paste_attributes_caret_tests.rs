@@ -52,8 +52,10 @@ fn pasted_attributes_at_a_caret_style_only_what_is_typed_next() {
 
     // The style waits at the caret: the bar shows it, no character has it.
     caret(&mut app, 6);
+    let bar = crate::panels::region_versions::options_bar(&app);
     pick(&mut app);
     assert_eq!(super::styles_at(&app).unwrap().0, copied, "the options bar's style");
+    assert_ne!(crate::panels::region_versions::options_bar(&app), bar, "the options bar is drawn again");
     assert_eq!(runs(&app, id), before, "no character changed");
 
     // It is for that caret only, as a font chosen there is.
