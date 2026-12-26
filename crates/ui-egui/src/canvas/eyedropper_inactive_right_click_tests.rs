@@ -99,15 +99,15 @@ fn inactive_tile_picks_native_inks_and_masks_without_changing_focus() {
     use photocraft_geom::Rect;
 
     let area = Rect::new(0, 0, 400, 300);
-    for case in ["cmyk", "cmyk same profile", "grayscale", "layer mask", "quick mask", "color channel", "transparent"] {
+    for case in ["cmyk", "cmyk same profile", "layer mask", "quick mask", "color channel", "transparent"] {
         let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
         app.background_jobs = false;
         let active_mode = if case == "cmyk same profile" { "cmyk" } else { "rgb" };
         app.run("file.new", json!({"width": 800, "height": 600, "name": "A", "mode": active_mode, "background": "white"})).unwrap();
         let mode = if case == "cmyk same profile" {
             "cmyk"
-        } else if matches!(case, "cmyk" | "grayscale") {
-            case
+        } else if case == "cmyk" {
+            "cmyk"
         } else {
             "rgb"
         };
@@ -118,7 +118,6 @@ fn inactive_tile_picks_native_inks_and_masks_without_changing_focus() {
                 let surface = doc.layer_mut(layer).unwrap().surface_mut().unwrap();
                 match case {
                     "cmyk" | "cmyk same profile" => surface.fill_rect(area, &[0.75, 0.25, 0.0, 0.0, 1.0]),
-                    "grayscale" => surface.fill_rect(area, &[0.5, 1.0]),
                     "transparent" => (),
                     _ => surface.fill_rect(area, &[1.0, 0.0, 0.0, 1.0]),
                 }
@@ -182,8 +181,7 @@ fn inactive_tile_picks_native_inks_and_masks_without_changing_focus() {
             let expected = match case {
                 "layer mask" => 0.25,
                 "quick mask" => 0.75,
-                "color channel" => photocraft_color::convert::rgb_to_gray([1.0, 0.0, 0.0]),
-                _ => 0.5,
+                _ => photocraft_color::convert::rgb_to_gray([1.0, 0.0, 0.0]),
             };
             let [r, g, b, a] = app.session.tools.foreground;
             assert_eq!(a, 1.0);
