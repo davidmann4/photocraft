@@ -49,7 +49,7 @@ fn close(a: &[f32], b: &[f32]) -> bool {
 }
 
 #[test]
-fn coordinate_ramp_tracks_peak_and_mean_at_both_ends_of_the_range() {
+fn peak_and_mean_shift_match_the_measured_ones_across_the_range() {
     let bounds = Rect::new(0, 0, 256, 256);
     let s = coordinates();
     let before = s.read_region(bounds);
@@ -62,7 +62,7 @@ fn coordinate_ramp_tracks_peak_and_mean_at_both_ends_of_the_range() {
         assert!((mean - expected_mean).abs() <= 0.1 * expected_mean + 0.1, "mean {mean} at {magnitude}");
         for axis in 0..2 {
             let peak = before.as_chunks::<4>().0.iter().zip(after.as_chunks::<4>().0).map(|(a, b)| (b[axis] - a[axis]).abs() * SIDE as f32).fold(0.0, f32::max);
-            assert!((peak - expected_peak).abs() <= 0.15 * expected_peak + 0.2, "peak {peak} at {magnitude}");
+            assert!((peak - expected_peak).abs() <= 0.07 * expected_peak + 0.1, "peak {peak} at {magnitude}");
             if magnitude == 20.0 {
                 assert!((drift[axis] - 16.0).abs() < 2.0, "drift {drift:?}");
             }
