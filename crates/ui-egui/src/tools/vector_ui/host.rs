@@ -428,10 +428,10 @@ pub(crate) fn drain(app: &mut PhotocraftApp, state: &mut VectorTools, _response:
                 // a hole is no shape pressed, so both keep the saved path.
                 let lent = crate::direct_select::lender(app.ui.tool);
                 let hit = app.session.active().and_then(|st| super::pick_shape_at(&st.doc, at, tol));
+                state.path_selection.press_deselects = false;
                 if !lent {
                     // Before the saved path is untargeted: with one targeted the click was not measured (#27735).
-                    let deselects = super::path_ops::press_shape_path(app, at, tol, shift);
-                    state.path_selection.press_deselects(deselects);
+                    state.path_selection.press_deselects = super::path_ops::press_shape_path(app, at, tol, shift);
                 }
                 if lent {
                     let inked = |app: &PhotocraftApp, id| app.session.active().is_some_and(|st| super::path_ops::shape_inked_at_point(&st.doc, id, at, tol));
@@ -455,13 +455,14 @@ pub(crate) fn drain(app: &mut PhotocraftApp, state: &mut VectorTools, _response:
                     state.path_selection.owned_by(owner);
                 }
             }
-            PathSelectionEvent::Release { start, end, snap, shift, owner, duplicate, deselects } => {
+            PathSelectionEvent::Release { start, end, snap, shift, owner, duplicate } => {
                 // Nor does its release move the whole path, as Path Selection's own does; a click still selects.
                 let nothing_pressed =
                     crate::direct_select::lender(app.ui.tool) && !app.ui.direct_selection.lent && super::path_ops::path_selection_offset(start, end).is_some();
                 if !nothing_pressed && owner.is_none_or(|o| o.valid(app)) {
                     super::path_ops::path_selection_finish_snapped(app, start, end, snap, shift, duplicate);
-                    if deselects && super::path_ops::path_selection_offset(start, end).is_none() {
+                    // An ⌥-click was not measured.
+                    if state.path_selection.press_deselects && !duplicate && super::path_ops::path_selection_offset(start, end).is_none() {
                         super::path_ops::deselect_shape_path(app);
                     }
                 }
