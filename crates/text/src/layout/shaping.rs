@@ -1058,7 +1058,7 @@ impl<'a> Para<'a> {
                     // together (#13403).
                     Some(max) if self.composes_every_line() => {
                         let indent = self.first_indent / self.break_scale;
-                        let room = Room { avail: max, indent, shrink: self.space_shrink(), prefix: self.prefix.len(), lead: self.lead() };
+                        let room = Room { avail: max, indent, shrink: self.space_shrink(), overrun: self.ragged_overrun(), prefix: self.prefix.len(), lead: self.lead() };
                         let mut steps = env.plan_steps.get();
                         self.planned_lines.replace(break_every_line(layout, &self.ptext, room, &mut steps));
                         env.plan_steps.set(steps);
@@ -1091,6 +1091,13 @@ impl<'a> Para<'a> {
     /// widths after breaking.
     pub(super) fn space_shrink(&self) -> f64 {
         if self.break_scale == 1.0 { super::compose::SPACE_SHRINK } else { 0.0 }
+    }
+
+    /// How far, as a fraction of its width, the every-line composer may let a line run past the box
+    /// at its natural width ([`super::compose::RAGGED_OVERRUN`]): only where it can't tighten the
+    /// line's word spaces instead (under horizontal scale, see [`Self::space_shrink`]).
+    pub(super) fn ragged_overrun(&self) -> f64 {
+        if self.space_shrink() == 0.0 { super::compose::RAGGED_OVERRUN } else { 0.0 }
     }
 
     /// The widths of the tabs on the broken lines of `layout`.
