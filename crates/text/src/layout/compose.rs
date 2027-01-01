@@ -48,6 +48,16 @@ const PLAN_STEP_LIMIT: usize = 10_000_000;
 /// word spaces a quarter narrower.
 pub(super) const SPACE_SHRINK: f64 = 0.25;
 
+/// How far, as a fraction of its own width, a line may run past the box at its natural width where
+/// its word spaces can't tighten (text under horizontal scale, see `Para::space_shrink`).
+/// Measured: in a Photoshop file with the every-line composer, 85 % horizontal scale and a box
+/// 635.022 units wide, the reference keeps "strength." on a last line 635.376 units wide (0.056 %
+/// past, at natural width; its stored line bounds say 635.37622). The limit is the 2 % a ragged
+/// line may run past in sazba's every-line composer (github.com/chiqui31/sazba,
+/// `src/layout/compose.rs`, MIT, Copyright (c) 2026 the Sazba authors), whose breaks match the
+/// reference on that file. The overrun costs as one made by tightening ([`OVERRUN_WEIGHT`]).
+pub(super) const RAGGED_OVERRUN: f64 = 0.02;
+
 /// The power the space left on a line is raised to in its cost. Fitted to the reference's breaks
 /// in monospace box text at 22 box widths, measured by a maintainer: with this power, [`OVERRUN_WEIGHT`]
 /// and [`EVENNESS_WEIGHT`] the plan matches 18 of them (the plain sum of squares matched 16). A
@@ -88,6 +98,8 @@ pub(super) struct Room {
     pub(super) avail: f32,
     pub(super) indent: f32,
     pub(super) shrink: f64,
+    /// The fraction of its width a line may run past at natural width ([`RAGGED_OVERRUN`] or 0).
+    pub(super) overrun: f64,
     pub(super) prefix: usize,
     pub(super) lead: usize,
 }
@@ -107,7 +119,7 @@ struct PlannedLine {
 /// (see the module docs). `steps` counts the search's steps over the whole layer. Falls back to
 /// greedy breaking where the plan can't apply; says for each line whether it was planned.
 pub(super) fn break_every_line(layout: &mut Layout<RunBrush>, text: &str, room: Room, steps: &mut usize) -> Vec<bool> {
-    let Room { avail, indent, shrink, prefix, lead } = room;
+    let Room { avail, indent, shrink, overrun, prefix, lead } = room;
     // Breaking at no width at all gives a line per break opportunity: parley breaks before a
     // cluster at a regular opportunity (inside a word, only at an emergency one), and after a
     // space it hangs.
@@ -121,7 +133,7 @@ pub(super) fn break_every_line(layout: &mut Layout<RunBrush>, text: &str, room: 
     // One allowance for the whole layer: what planning one hard line spends leaves less for the
     // next, in this paragraph or a later one, which breaks greedily once it is gone.
     let plans: Vec<Option<Vec<PlannedLine>>> =
-        hard.iter().enumerate().map(|(n, h)| plan(h, avail.into(), if n == 0 { indent.into() } else { 0.0 }, shrink, steps)).collect();
+        hard.iter().enumerate().map(|(n, h)| plan_with(h, avail.into(), if n == 0 { indent.into() } else { 0.0 }, (shrink, overrun), steps)).collect();
     replay(layout, avail, &plans);
     // In text order, so each hard line finds its own by search.
     let line_starts: Vec<usize> = layout.lines().map(|l| l.text_range().start).collect();
@@ -275,15 +287,22 @@ fn breaks_without_space(c: char) -> bool {
     )
 }
 
+/// [`plan_with`] without the ragged overrun limit: what the tests plan with.
+#[cfg(test)]
+fn plan(h: &HardLine, avail: f64, first_indent: f64, shrink_by: f64, steps: &mut usize) -> Option<Vec<PlannedLine>> {
+    plan_with(h, avail, first_indent, (shrink_by, 0.0), steps)
+}
+
 /// The lines of `h` as planned: the least summed cost of the space left on each line but the
 /// last ([`line_cost`]), plus a share of the cost of the difference in space left between
 /// neighbouring lines but the last ([`EVENNESS_WEIGHT`]). A line may run past the line width by as
-/// much as its word spaces can tighten (that fraction of their width, `shrink_by`); the overrun
-/// costs [`OVERRUN_WEIGHT`] times as much as the same space left, on the last line too. `None`
-/// (greedy breaking) when a word is wider than the line, when the best plan takes more lines than
-/// greedy breaking does, or when the search would take too long (`steps`, the layer's count of
-/// candidate pairs weighed so far, passes [`PLAN_STEP_LIMIT`]).
-fn plan(h: &HardLine, avail: f64, first_indent: f64, shrink_by: f64, steps: &mut usize) -> Option<Vec<PlannedLine>> {
+/// much as its word spaces can tighten (that fraction of their width, `shrink_by`), or by
+/// `overrun` of its own width at its natural width ([`RAGGED_OVERRUN`]), whichever is larger; the
+/// overrun costs [`OVERRUN_WEIGHT`] times as much as the same space left, on the last line too.
+/// `None` (greedy breaking) when a word is wider than the line, when the best plan takes more
+/// lines than greedy breaking does, or when the search would take too long (`steps`, the layer's
+/// count of candidate pairs weighed so far, passes [`PLAN_STEP_LIMIT`]).
+fn plan_with(h: &HardLine, avail: f64, first_indent: f64, (shrink_by, overrun): (f64, f64), steps: &mut usize) -> Option<Vec<PlannedLine>> {
     let n = h.starts.len();
     // A hard line that fits its first line leaves no break to choose (and the search below would
     // try every pair of candidates for it).
@@ -305,7 +324,7 @@ fn plan(h: &HardLine, avail: f64, first_indent: f64, shrink_by: f64, steps: &mut
             if scanned > PLAN_LINE_LIMIT || *steps > PLAN_STEP_LIMIT {
                 return None;
             }
-            let shrink = (h.content_end_spaces[j - 1] - h.start_spaces[i]) * shrink_by;
+            let shrink = ((h.content_end_spaces[j - 1] - h.start_spaces[i]) * shrink_by).max(width_of(i, j) * overrun);
             if width_of(i, j) - shrink > limit + f64::from(FIT_SLACK) {
                 // Lines only get wider from here (a space shrinks by less than it adds).
                 break;
@@ -423,7 +442,7 @@ fn replay(layout: &mut Layout<RunBrush>, avail: f32, plans: &[Option<Vec<Planned
 
 #[cfg(test)]
 mod tests {
-    use super::{HardLine, PLAN_STEP_LIMIT, SPACE_SHRINK, breaks_without_space, plan};
+    use super::{HardLine, PLAN_STEP_LIMIT, RAGGED_OVERRUN, SPACE_SHRINK, breaks_without_space, plan, plan_with};
 
     /// The first and last code point of every kana and Myanmar block (Unicode 15.1 block
     /// boundaries): text in any of them breaks between characters, so it takes greedy breaking.
@@ -551,5 +570,29 @@ mod tests {
         assert_eq!(spent, 2 * first, "the second hard line did not add to the count");
         let mut gone = PLAN_STEP_LIMIT;
         assert!(plan(&few, 250.0, 0.0, SPACE_SHRINK, &mut gone).is_none(), "a hard line planned with the budget spent");
+    }
+
+    /// The Photoshop measurement behind [`RAGGED_OVERRUN`] (box 635.022 units, 85 % horizontal
+    /// scale, so no word space tightens): a first line of 582.061 and a last line of 635.376 at
+    /// natural width, 0.056 % past the box, is set in two lines, as the reference sets it. Without
+    /// the allowance the last word goes to a third line, and a line 3 % past the box is not kept.
+    #[test]
+    fn a_line_a_little_past_the_box_is_kept_at_natural_width_where_spaces_cannot_tighten() {
+        // Three candidate lines: "...other's" | "backs. ... double" | "strength."
+        let words = |last_line: f64| HardLine {
+            starts: vec![0, 1, 2],
+            end: 3,
+            start_x: vec![0.0, 587.0, 1132.0],
+            content_end_x: vec![582.061, 587.0 + 540.093, 587.0 + last_line],
+            trail: vec![5.0, 5.0, 0.0],
+            start_spaces: vec![0.0, 50.0, 95.0],
+            content_end_spaces: vec![45.0, 90.0, 95.0],
+        };
+        let starts = |h: &HardLine, overrun: f64| plan_with(h, 635.022, 0.0, (0.0, overrun), &mut 0).map(|l| l.iter().map(|l| l.start).collect::<Vec<_>>());
+        assert_eq!(starts(&words(635.376), RAGGED_OVERRUN), Some(vec![0, 1]), "the last word left the line 0.056 % past the box");
+        assert_eq!(starts(&words(635.376), 0.0), Some(vec![0, 1, 2]), "without the allowance the line ran past the box");
+        assert_eq!(starts(&words(635.022 * 1.03), RAGGED_OVERRUN), Some(vec![0, 1, 2]), "a line 3 % past the box was kept");
+        // `plan` is `plan_with` without the allowance.
+        assert_eq!(plan(&words(635.376), 635.022, 0.0, 0.0, &mut 0).map(|l| l.len()), Some(3));
     }
 }
