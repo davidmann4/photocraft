@@ -16,14 +16,31 @@ fn click(h: &mut Harness, at: Pos2, button: PointerButton) {
 }
 
 fn started(size: u32, zoom: f32) -> Harness {
-    started_at_scale(size, zoom, 1.0)
+    moved_box(canvas_harness(square(size), egui::vec2(2000.0, 1300.0)), zoom)
+}
+
+fn square(size: u32) -> Box<PhotocraftApp> {
+    let fill = if size > 64 { photocraft_geom::Rect::new(400, 400, 500, 500) } else { photocraft_geom::Rect::new(8, 8, 24, 24) };
+    app_with_square(size, fill)
 }
 
 fn started_at_scale(size: u32, zoom: f32, scaling: f32) -> Harness {
-    let fill = if size > 64 { photocraft_geom::Rect::new(400, 400, 500, 500) } else { photocraft_geom::Rect::new(8, 8, 24, 24) };
-    let app = app_with_square(size, fill);
-    let window = egui_kittest::Harness::builder().with_size(egui::vec2(2000.0, 1300.0)).with_pixels_per_point(scaling);
-    let mut h = part_harness(app, window, draw_canvas);
+    let app = square(size);
+    let h = egui_kittest::Harness::builder()
+        .with_context(app.ctx().clone())
+        .with_size(egui::vec2(2000.0, 1300.0))
+        .with_pixels_per_point(scaling)
+        .with_max_steps(64)
+        .with_step_dt(1.0 / 60.0)
+        .build_eframe(move |cc| {
+            PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
+            app
+        });
+    moved_box(h, zoom)
+}
+
+/// Opens Free Transform at `zoom` and moves the box.
+fn moved_box(mut h: Harness, zoom: f32) -> Harness {
     h.run_steps(4);
     h.state_mut().ui.views[0].zoom = zoom;
     h.state_mut().ui.views[0].zoom_from = None;

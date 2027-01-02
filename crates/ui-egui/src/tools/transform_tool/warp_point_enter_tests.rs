@@ -1,5 +1,5 @@
 //! #15605: a dragged warp point kept Enter for itself, so the warp could not be applied from the keyboard. Driven
-//! through the window with pointer and key events.
+//! with pointer and key events.
 
 use super::*;
 use crate::canvas::document_display::active_view;
@@ -13,8 +13,8 @@ fn blue_at(app: &PhotocraftApp, at: Point) -> bool {
 }
 
 /// Drags the point `(column, row)` of a `size` x `size` grid, with a blue mark at it on the red layer, and presses Enter
-/// once: the layer then has the mark where the point went.
-fn drag_and_enter(size: usize, column: usize, row: usize) {
+/// once: the layer then has the mark where the point went. `open` draws the whole window or the canvas.
+fn drag_and_enter(open: fn(Box<PhotocraftApp>, egui::Vec2) -> Harness, size: usize, column: usize, row: usize) {
     let mut app = app_with_square(640, photocraft_geom::Rect::new(80, 80, 560, 560));
     let cell = 480 / size as i32;
     let (x, y) = (80 + cell * column as i32, 80 + cell * row as i32);
@@ -27,7 +27,7 @@ fn drag_and_enter(size: usize, column: usize, row: usize) {
         .unwrap();
     let ctx = app.ctx().clone();
     begin_warp(&mut app, &ctx).unwrap();
-    let mut h = canvas_harness(app, egui::vec2(1400.0, 900.0));
+    let mut h = open(app, egui::vec2(1400.0, 900.0));
     h.run_steps(3);
     if size > 1 {
         crate::menus::invoke(h.state_mut(), &ctx, "edit.transform.warpGrid", json!({"size": size})).unwrap();
@@ -60,10 +60,11 @@ fn drag_and_enter(size: usize, column: usize, row: usize) {
 
 #[test]
 fn enter_applies_the_warp_after_a_corner_drag() {
-    drag_and_enter(1, 0, 0);
+    // In the whole window, whose options bar takes the Enter.
+    drag_and_enter(harness, 1, 0, 0);
 }
 
 #[test]
 fn enter_applies_the_warp_after_an_interior_point_drag() {
-    drag_and_enter(3, 1, 1);
+    drag_and_enter(canvas_harness, 3, 1, 1);
 }

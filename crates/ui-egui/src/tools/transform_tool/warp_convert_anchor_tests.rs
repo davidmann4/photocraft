@@ -1,5 +1,5 @@
 //! #28381: Convert Warp Anchor Point is enabled with a split point picked and makes it a corner, whose handles move
-//! alone, or smooth again, with its handles on one line. Driven through the window with pointer events.
+//! alone, or smooth again, with its handles on one line. Driven on the canvas with pointer events.
 
 use egui::{Modifiers, vec2};
 use egui_kittest::kittest::NodeT;

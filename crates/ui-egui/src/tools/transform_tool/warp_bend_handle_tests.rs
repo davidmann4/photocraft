@@ -4,7 +4,7 @@
 use super::*;
 use crate::canvas::document_display::active_view;
 
-/// Warp mode over a 480 px square, its style `style` at Bend 50, run in the desktop app.
+/// Warp mode over a 480 px square, its style `style` at Bend 50, on the drawn canvas.
 fn preset_harness(style: WarpStyle, vertical: bool) -> Harness {
     let mut app = app_with_square(640, photocraft_geom::Rect::new(80, 80, 560, 560));
     let ctx = app.ctx().clone();

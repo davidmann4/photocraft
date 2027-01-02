@@ -11,7 +11,7 @@ use crate::canvas::document_display::active_view;
 /// Edit > Transform > Skew over a 700 x 400 box at 100,100, run in the desktop app. In a window this high the task bar
 /// hangs below the box, clear of its top edge.
 fn skew_mode() -> Harness {
-    let mut h = bar_harness(app_with_square(900, photocraft_geom::Rect::new(100, 100, 800, 500)), egui::vec2(1900.0, 1200.0));
+    let mut h = harness(app_with_square(900, photocraft_geom::Rect::new(100, 100, 800, 500)), egui::vec2(1900.0, 1200.0));
     h.run_steps(4);
     let ctx = h.ctx.clone();
     crate::menus::invoke(h.state_mut(), &ctx, "edit.transform.skew", json!({})).unwrap();

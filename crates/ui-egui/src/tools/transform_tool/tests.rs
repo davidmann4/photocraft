@@ -25,34 +25,16 @@ fn harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
     })
 }
 
-/// The app drawn as `body`, with the input and key handling of the desktop app's frames but without the rest of its window:
-/// the panels and menus cost most of [`harness`]'s time.
-fn part_harness(
-    app: Box<PhotocraftApp>,
-    window: egui_kittest::HarnessBuilder<Box<PhotocraftApp>>,
-    body: impl FnMut(&mut egui::Ui, &mut PhotocraftApp) + 'static,
-) -> Harness {
-    use crate::app::framework::BuildApp as _;
-    window.with_max_steps(64).with_step_dt(1.0 / 60.0).build_app(body, app)
-}
-
-/// The document area and the dialogs over it.
-fn draw_canvas(ui: &mut egui::Ui, app: &mut PhotocraftApp) {
-    egui::CentralPanel::default().show(ui, |ui| crate::canvas::testing::document_area(app, ui));
-    crate::dialogs::run(app, ui);
-}
-
-/// The canvas alone: for a test that looks at no panel, menu bar or options bar.
+/// The document area and the dialogs over it, with the input and key handling of the desktop app's frames but without the
+/// panels and bars, which cost most of [`harness`]'s time. For a test that looks at none of them: the options bar, whose
+/// buttons take Enter and Escape first, needs [`harness`].
 fn canvas_harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
-    part_harness(app, egui_kittest::Harness::builder().with_size(size), draw_canvas)
-}
-
-/// The options bar over the canvas.
-fn bar_harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
-    part_harness(app, egui_kittest::Harness::builder().with_size(size), |ui, app| {
-        egui::Panel::top(egui::IdSalt::new("test options bar")).show(ui, |ui| crate::panels::options_bar(app, ui));
-        draw_canvas(ui, app);
-    })
+    use crate::app::framework::BuildApp as _;
+    let canvas = |ui: &mut egui::Ui, app: &mut PhotocraftApp| {
+        egui::CentralPanel::default().show(ui, |ui| crate::canvas::testing::document_area(app, ui));
+        crate::dialogs::run(app, ui);
+    };
+    egui_kittest::Harness::builder().with_size(size).with_max_steps(64).with_step_dt(1.0 / 60.0).build_app(canvas, app)
 }
 
 /// The corners of `[x0, y0, x1, y1]`, clockwise from the top left.
@@ -977,7 +959,7 @@ fn cancelling_a_copy_does_not_undo_a_later_edit() {
 
 // ---- The preview follows the document ----
 
-/// #1384: the Layers panel's opacity, fill, visibility and blend edits to the moving layer
+/// #1384: opacity, fill, visibility and blend edits (`layer.setProps`) to the moving layer
 /// and to the others show while the box is open, and survive the commit.
 #[test]
 fn edits_during_a_transform_show_in_the_preview() {
