@@ -22,7 +22,7 @@ fn warping() -> Harness {
     let mut app = app_with_square(640, photocraft_geom::Rect::new(80, 80, 560, 560));
     let ctx = app.ctx().clone();
     begin_warp(&mut app, &ctx).unwrap();
-    let mut h = harness(app, vec2(1400.0, 1200.0));
+    let mut h = canvas_harness(app, vec2(1400.0, 1200.0));
     h.run_steps(3);
     invoke(&mut h, "edit.transform.warpGrid", json!({"size": 2}));
     h

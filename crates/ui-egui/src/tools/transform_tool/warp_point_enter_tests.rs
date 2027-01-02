@@ -27,7 +27,7 @@ fn drag_and_enter(size: usize, column: usize, row: usize) {
         .unwrap();
     let ctx = app.ctx().clone();
     begin_warp(&mut app, &ctx).unwrap();
-    let mut h = harness(app, egui::vec2(1400.0, 900.0));
+    let mut h = canvas_harness(app, egui::vec2(1400.0, 900.0));
     h.run_steps(3);
     if size > 1 {
         crate::menus::invoke(h.state_mut(), &ctx, "edit.transform.warpGrid", json!({"size": size})).unwrap();

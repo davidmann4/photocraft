@@ -17,7 +17,7 @@ fn cancel_and_commit_follow_the_last_setting_and_work_at_any_width() {
         for (width, accept) in [(2400.0, false), (2400.0, true), (1000.0, false), (1000.0, true)] {
             let app = app_with_square(64, photocraft_geom::Rect::new(8, 8, 24, 24));
             let before = app.session.active().unwrap().history.past_len();
-            let mut h = harness(app, egui::vec2(width, 750.0));
+            let mut h = bar_harness(app, egui::vec2(width, 750.0));
             h.run_steps(4);
             let ctx = h.ctx.clone();
             crate::menus::invoke(h.state_mut(), &ctx, command, json!({})).unwrap();

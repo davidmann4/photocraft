@@ -12,7 +12,7 @@ fn preset_harness(style: WarpStyle, vertical: bool) -> Harness {
     let b = rect_of(open(&app));
     set_warp(&mut app, Warp { vertical, ..Warp::preset(style, 50.0, b) });
     settle(&mut app);
-    let mut h = harness(app, egui::vec2(1400.0, 900.0));
+    let mut h = canvas_harness(app, egui::vec2(1400.0, 900.0));
     h.run_steps(3);
     h
 }

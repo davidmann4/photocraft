@@ -22,16 +22,8 @@ fn started(size: u32, zoom: f32) -> Harness {
 fn started_at_scale(size: u32, zoom: f32, scaling: f32) -> Harness {
     let fill = if size > 64 { photocraft_geom::Rect::new(400, 400, 500, 500) } else { photocraft_geom::Rect::new(8, 8, 24, 24) };
     let app = app_with_square(size, fill);
-    let mut h = egui_kittest::Harness::builder()
-        .with_context(app.ctx().clone())
-        .with_size(egui::vec2(2000.0, 1300.0))
-        .with_pixels_per_point(scaling)
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_eframe(move |cc| {
-            PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
-            app
-        });
+    let window = egui_kittest::Harness::builder().with_size(egui::vec2(2000.0, 1300.0)).with_pixels_per_point(scaling);
+    let mut h = part_harness(app, window, draw_canvas);
     h.run_steps(4);
     h.state_mut().ui.views[0].zoom = zoom;
     h.state_mut().ui.views[0].zoom_from = None;
@@ -131,7 +123,7 @@ fn an_auto_opened_frame_session_keeps_its_distant_menu() {
     let frame = LayerId(app.run("layer.new.frame", json!({"x":8,"y":8,"width":16,"height":16,"layer":image.0})).unwrap()["layer"].as_u64().unwrap());
     app.ui.tool = crate::state::Tool::Frame;
     crate::frame_tool::select(&mut app, frame, crate::frame_tool::Target::Frame);
-    let mut h = harness(app, egui::vec2(2000.0, 1300.0));
+    let mut h = canvas_harness(app, egui::vec2(2000.0, 1300.0));
     h.run_steps(4);
     let ctx = h.ctx.clone();
     begin_from_frame(h.state_mut(), &ctx).unwrap();

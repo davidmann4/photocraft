@@ -25,6 +25,36 @@ fn harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
     })
 }
 
+/// The app drawn as `body`, with the input and key handling of the desktop app's frames but without the rest of its window:
+/// the panels and menus cost most of [`harness`]'s time.
+fn part_harness(
+    app: Box<PhotocraftApp>,
+    window: egui_kittest::HarnessBuilder<Box<PhotocraftApp>>,
+    body: impl FnMut(&mut egui::Ui, &mut PhotocraftApp) + 'static,
+) -> Harness {
+    use crate::app::framework::BuildApp as _;
+    window.with_max_steps(64).with_step_dt(1.0 / 60.0).build_app(body, app)
+}
+
+/// The document area and the dialogs over it.
+fn draw_canvas(ui: &mut egui::Ui, app: &mut PhotocraftApp) {
+    egui::CentralPanel::default().show(ui, |ui| crate::canvas::testing::document_area(app, ui));
+    crate::dialogs::run(app, ui);
+}
+
+/// The canvas alone: for a test that looks at no panel, menu bar or options bar.
+fn canvas_harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
+    part_harness(app, egui_kittest::Harness::builder().with_size(size), draw_canvas)
+}
+
+/// The options bar over the canvas.
+fn bar_harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness {
+    part_harness(app, egui_kittest::Harness::builder().with_size(size), |ui, app| {
+        egui::Panel::top(egui::IdSalt::new("test options bar")).show(ui, |ui| crate::panels::options_bar(app, ui));
+        draw_canvas(ui, app);
+    })
+}
+
 /// The corners of `[x0, y0, x1, y1]`, clockwise from the top left.
 fn corners(r: [f64; 4]) -> [[f64; 2]; 4] {
     [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]
@@ -954,7 +984,7 @@ fn edits_during_a_transform_show_in_the_preview() {
     let mut app = app_with_square(64, photocraft_geom::Rect::new(8, 8, 24, 24));
     app.ui.tool = Tool::Move;
     let bg = app.session.active().unwrap().doc.layers[0].id;
-    let mut h = harness(app, egui::vec2(1200.0, 800.0));
+    let mut h = canvas_harness(app, egui::vec2(1200.0, 800.0));
     h.run_steps(4);
     let ctx = h.ctx.clone();
     crate::menus::invoke(h.state_mut(), &ctx, "edit.freeTransform", json!({})).unwrap();
@@ -3732,7 +3762,7 @@ fn the_navigator_follows_the_open_box_and_lets_go_when_it_ends() {
 /// #17186: the Navigator's texture for the layers over the box goes when the box ends, not only when the document closes.
 #[test]
 fn the_navigators_covering_texture_goes_when_the_box_ends() {
-    let mut h = harness(app_with_square(64, photocraft_geom::Rect::new(8, 8, 24, 24)), egui::vec2(1400.0, 900.0));
+    let mut h = canvas_harness(app_with_square(64, photocraft_geom::Rect::new(8, 8, 24, 24)), egui::vec2(1400.0, 900.0));
     h.run_steps(4);
     let ctx = h.ctx.clone();
     let doc = h.state().session.active().unwrap().doc.id;
